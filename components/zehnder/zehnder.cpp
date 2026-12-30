@@ -399,6 +399,14 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
             ESP_LOGD(TAG, "Received fan settings; speed: 0x%02X voltage: %i timer: %i",
                      pResponse->payload.fanSettings.speed, pResponse->payload.fanSettings.voltage,
                      pResponse->payload.fanSettings.timer);
+
+            // Een herhaling van een vorig antwoord niet als bevestiging tellen
+            if (pResponse->payload.fanSettings.speed != this->sentSpeed_) {
+              ESP_LOGD(TAG, "Speed 0x%02X does not match requested 0x%02X, keep waiting",
+                       pResponse->payload.fanSettings.speed, this->sentSpeed_);
+              break;
+            }
+
             this->rfComplete();
 
             (void) memset(this->_txFrame, 0, FAN_FRAMESIZE);  // Clear frame data
@@ -535,6 +543,7 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
           this->state_ = StateIdle;
         }) == ResultOk) {
       newSetting = false;
+      this->sentSpeed_ = speed;
       this->lastFanQuery_ = millis();
       this->state_ = StateWaitSetSpeedResponse;
     } else {

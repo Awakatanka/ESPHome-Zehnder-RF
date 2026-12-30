@@ -11,7 +11,7 @@ namespace esphome {
 namespace zehnder {
 
 #define FAN_FRAMESIZE 16        // Each frame consists of 16 bytes
-#define FAN_TX_FRAMES 1         // Elk frame 1 keer zenden, daarna direct luisteren
+#define FAN_TX_FRAMES 4         // Elk frame 4 keer zenden, zoals de originele code
 #define FAN_TX_RETRIES 10       // Retry transmission 10 times if no reply is received
 #define FAN_TTL 250             // 0xFA, default time-to-live for a frame
 #define FAN_REPLY_TIMEOUT 1000  // Wait 1000ms for a reply before retrying
@@ -137,6 +137,7 @@ class ZehnderRF : public Component, public fan::Fan {
   uint8_t lastSpeed_{1};  // laatste snelheid > 0, voor "aan" zonder snelheid
   int8_t retries_{-1};
 
+  uint8_t sentSpeed_{0};  // gevraagde snelheid van de lopende opdracht
   uint8_t newSpeed{0};
   uint8_t newTimer{0};
   bool newSetting{false};
