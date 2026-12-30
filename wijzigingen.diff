@@ -1,0 +1,257 @@
+diff --git a/components/nrf905/nRF905.cpp b/components/nrf905/nRF905.cpp
+index 43bf99a..b3a1349 100644
+--- a/components/nrf905/nRF905.cpp
++++ b/components/nrf905/nRF905.cpp
+@@ -88,13 +88,33 @@ void nRF905::dump_config() {
+ }
+ 
+ void nRF905::loop() {
+-  static uint8_t lastState = 0x00;
+   static bool addrMatch;
+   uint8_t buffer[NRF905_MAX_FRAMESIZE];
+ 
+   uint8_t state = this->readStatus() & ((1 << NRF905_STATUS_DR) | (1 << NRF905_STATUS_AM));
+-  if (lastState != state) {
+-    ESP_LOGV(TAG, "State change: 0x%02X -> 0x%02X", lastState, state);
++  // Tijdens zenden telt alleen DR (zending klaar). AM of ontvangstdata negeren we dan.
++  if (this->_mode == Transmit) {
++    if (state & (1 << NRF905_STATUS_DR)) {
++      addrMatch = false;
++      this->lastStatus_ = 0;
++      if (this->retransmitCounter > 1) {
++        // Zelfde bericht nogmaals: via standby, zodat DR wordt gewist
++        --this->retransmitCounter;
++        this->setMode(Idle);
++        this->setMode(Transmit);
++      } else {
++        this->retransmitCounter = 0;
++        this->setMode(this->nextMode);
++        if (this->onTxReady != NULL) {
++          this->onTxReady();
++        }
++      }
++    }
++    return;
++  }
++
++  if (this->lastStatus_ != state) {
++    ESP_LOGV(TAG, "State change: 0x%02X -> 0x%02X", this->lastStatus_, state);
+     if (state == ((1 << NRF905_STATUS_DR) | (1 << NRF905_STATUS_AM))) {
+       addrMatch = false;
+ 
+@@ -105,19 +125,6 @@ void nRF905::loop() {
+       if (this->onRxComplete != NULL) {
+         this->onRxComplete(buffer, NRF905_MAX_FRAMESIZE);
+       }
+-    } else if (state == (1 << NRF905_STATUS_DR)) {
+-      addrMatch = false;
+-
+-      // ESP_LOGD(TAG, "TX Ready; retransmits: %u", this->retransmitCounter);
+-      // if (this->retransmitCounter > 0) {
+-      //   --this->retransmitCounter;
+-      // } else {
+-      this->setMode(this->nextMode);
+-
+-      if (this->onTxReady != NULL) {
+-        this->onTxReady();
+-      }
+-      // }
+     } else if (state == (1 << NRF905_STATUS_AM)) {
+       addrMatch = true;
+       ESP_LOGD(TAG, "Addr match");
+@@ -131,7 +138,7 @@ void nRF905::loop() {
+       //   onRxInvalid(this);
+     }
+ 
+-    lastState = state;
++    this->lastStatus_ = state;
+   }
+ 
+   // _drPrev = _drNew;
+@@ -149,26 +156,26 @@ void nRF905::setMode(const Mode mode) {
+       break;
+   }
+ 
+-  // Set CE
++  // Enable TX
+   switch (mode) {
+-    case Receive:  // fall through
+     case Transmit:
+-      this->_gpio_pin_ce->digital_write(true);
++      this->_gpio_pin_txen->digital_write(true);
+       break;
+ 
+     default:
+-      this->_gpio_pin_ce->digital_write(false);
++      this->_gpio_pin_txen->digital_write(false);
+       break;
+   }
+ 
+-  // Enable TX
++  // Set CE
+   switch (mode) {
++    case Receive:  // fall through
+     case Transmit:
+-      this->_gpio_pin_txen->digital_write(true);
++      this->_gpio_pin_ce->digital_write(true);
+       break;
+ 
+     default:
+-      this->_gpio_pin_txen->digital_write(false);
++      this->_gpio_pin_ce->digital_write(false);
+       break;
+   }
+ 
+@@ -259,7 +266,8 @@ void nRF905::writeTxAddress(const uint32_t txAddress, uint8_t *const pStatus) {
+   Mode mode;
+   AddressBuffer buffer;
+ 
+-  ESP_LOGD(TAG, "Set TX Address: 0x%08X", txAddress);
++  ESP_LOGV(TAG, "Set TX Address: 0x%08X", txAddress);
++  this->txAddress_ = txAddress;
+ 
+   mode = this->_mode;
+   this->setMode(Idle);
+@@ -534,32 +542,33 @@ bool nRF905::airwayBusy(void) {
+ }
+ 
+ void nRF905::startTx(const uint32_t retransmit, const Mode nextMode) {
+-  bool update = false;
+   if (this->_mode == PowerDown) {
+     this->setMode(Idle);
+     delay(3);  // Delay is needed to the radio has time to power-up and see the standby/TX pins pulse
+   }
+ 
+-  // Update counters
+-  // this->retransmitCounter = retransmit;
++  this->retransmitCounter = retransmit > 0 ? retransmit : 1;
+   this->nextMode = nextMode;
+ 
+-  // Set or clear retransmit flag
+-  // if ((this->_config.auto_retransmit == false) && (retransmit > 0)) {
+-  //   this->_config.auto_retransmit = true;
+-  //   update = true;
+-  // } else if ((this->_config.auto_retransmit == true) && (retransmit == 0)) {
++  // Herhalen doen we zelf in loop(), niet met de auto-retransmit van de chip
+   this->_config.auto_retransmit = false;
+-  update = true;
+-  // }
+-  if (update == true) {
+-    this->writeConfigRegisters();
+-  }
++
++  // Instellingen en zendadres elke keer opnieuw schrijven (herstel na spanningsdip)
++  this->setMode(Idle);
++  this->writeConfigRegisters();
++  this->writeTxAddress(this->txAddress_);
+ 
+   // Start transmit
+   this->setMode(Transmit);
+ }
+ 
++void nRF905::abortTx(void) {
++  this->retransmitCounter = 0;
++  this->lastStatus_ = 0;
++  this->setMode(Idle);
++  this->setMode(this->nextMode);
++}
++
+ uint8_t nRF905::readStatus(void) {
+   uint8_t status = 0;
+ 
+diff --git a/components/nrf905/nRF905.h b/components/nrf905/nRF905.h
+index 146cf25..b4bd949 100644
+--- a/components/nrf905/nRF905.h
++++ b/components/nrf905/nRF905.h
+@@ -124,6 +124,8 @@ class nRF905 : public Component,
+   bool airwayBusy(void);
+ 
+   void startTx(const uint32_t retransmit, const Mode nextMode);
++  // Stop een vastgelopen zending en ga terug naar de gewenste modus
++  void abortTx(void);
+ 
+   void printConfig(const Config *const pConfig);
+ 
+@@ -145,6 +147,8 @@ class nRF905 : public Component,
+   RxCompleteCallback onRxComplete{NULL};
+ 
+   uint32_t retransmitCounter{0};
++  uint32_t txAddress_{0x89816EA9};
++  uint8_t lastStatus_{0};
+   Mode nextMode{PowerDown};
+   TxReadyCalllback onTxReady{NULL};
+ 
+diff --git a/components/zehnder/zehnder.cpp b/components/zehnder/zehnder.cpp
+index a6e76e6..15913e5 100644
+--- a/components/zehnder/zehnder.cpp
++++ b/components/zehnder/zehnder.cpp
+@@ -70,6 +70,14 @@ void ZehnderRF::control(const fan::FanCall &call) {
+     ESP_LOGD(TAG, "Control has speed: %u", this->speed);
+   }
+ 
++  // "Aan" zonder snelheid na "uit": gebruik de laatste snelheid
++  if (this->state && this->speed == 0) {
++    this->speed = this->lastSpeed_;
++  }
++  if (this->speed > 0) {
++    this->lastSpeed_ = this->speed;
++  }
++
+   // setSpeed() verstuurt direct als de component idle is en zet de opdracht
+   // anders in de wachtrij (newSetting), zodat er geen opdrachten verloren gaan.
+   this->setSpeed(this->state ? this->speed : 0x00, 0);
+@@ -359,6 +367,9 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
+ 
+             this->state = pResponse->payload.fanSettings.speed > 0;
+             this->speed = pResponse->payload.fanSettings.speed;
++            if (this->speed > 0) {
++              this->lastSpeed_ = this->speed;
++            }
+             this->publish_state();
+ 
+             this->state_ = StateIdle;
+@@ -624,11 +635,21 @@ void ZehnderRF::rfHandler(void) {
+         ESP_LOGD(TAG, "Start TX");
+         this->rf_->startTx(FAN_TX_FRAMES, nrf905::Receive);  // After transmit, wait for response
+ 
++        this->txStartTime_ = millis();
+         this->rfState_ = RfStateTxBusy;
+       }
+       break;
+ 
+     case RfStateTxBusy:
++      if ((millis() - this->txStartTime_) > MAX_TRANSMIT_TIME) {
++        ESP_LOGW(TAG, "TX stuck (no Tx Ready), recovering radio");
++        this->rf_->abortTx();
++        this->rfState_ = RfStateIdle;
++
++        if (this->onReceiveTimeout_ != NULL) {
++          this->onReceiveTimeout_();
++        }
++      }
+       break;
+ 
+     case RfStateRxWait:
+diff --git a/components/zehnder/zehnder.h b/components/zehnder/zehnder.h
+index 07cf779..91a6033 100644
+--- a/components/zehnder/zehnder.h
++++ b/components/zehnder/zehnder.h
+@@ -80,6 +80,9 @@ class ZehnderRF : public Component, public fan::Fan {
+ 
+   void setSpeed(const uint8_t speed, const uint8_t timer = 0);
+ 
++  // true zodra er een geldige koppeling is en de normale werking draait
++  bool is_paired() const { return this->state_ >= StateIdle; }
++
+  protected:
+   void queryDevice(void);
+ 
+@@ -130,6 +133,8 @@ class ZehnderRF : public Component, public fan::Fan {
+ 
+   uint32_t msgSendTime_{0};
+   uint32_t airwayFreeWaitTime_{0};
++  uint32_t txStartTime_{0};
++  uint8_t lastSpeed_{1};  // laatste snelheid > 0, voor "aan" zonder snelheid
+   int8_t retries_{-1};
+ 
+   uint8_t newSpeed{0};

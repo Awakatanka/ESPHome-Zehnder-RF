@@ -1,0 +1,27 @@
+# Home Assistant: Automatiseringen > Nieuwe automatisering > Bewerken in YAML
+# Pas fan.ventilatie_ventilatie aan als jouw entiteit anders heet.
+# Gebruik dit pas als koppelen en de test met de CO2-meter gelukt zijn.
+alias: Ventilatie nachtstand
+mode: single
+triggers:
+  - trigger: time
+    at: "23:00:00"
+    id: nacht
+  - trigger: time
+    at: "07:00:00"
+    id: dag
+actions:
+  - if:
+      - condition: trigger
+        id: nacht
+    then:
+      - action: fan.turn_on
+        target:
+          entity_id: fan.ventilatie_ventilatie
+        data:
+          percentage: 25   # stand 1 van 4 (laag)
+    else:
+      # Stuurt stand 0. Test of de CO2-meter daarna weer zelf regelt.
+      - action: fan.turn_off
+        target:
+          entity_id: fan.ventilatie_ventilatie

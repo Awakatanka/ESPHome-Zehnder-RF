@@ -124,6 +124,8 @@ class nRF905 : public Component,
   bool airwayBusy(void);
 
   void startTx(const uint32_t retransmit, const Mode nextMode);
+  // Stop een vastgelopen zending en ga terug naar de gewenste modus
+  void abortTx(void);
 
   void printConfig(const Config *const pConfig);
 
@@ -145,6 +147,8 @@ class nRF905 : public Component,
   RxCompleteCallback onRxComplete{NULL};
 
   uint32_t retransmitCounter{0};
+  uint32_t txAddress_{0x89816EA9};
+  uint8_t lastStatus_{0};
   Mode nextMode{PowerDown};
   TxReadyCalllback onTxReady{NULL};
 

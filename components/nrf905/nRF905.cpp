@@ -88,13 +88,33 @@ void nRF905::dump_config() {
 }
 
 void nRF905::loop() {
-  static uint8_t lastState = 0x00;
   static bool addrMatch;
   uint8_t buffer[NRF905_MAX_FRAMESIZE];
 
   uint8_t state = this->readStatus() & ((1 << NRF905_STATUS_DR) | (1 << NRF905_STATUS_AM));
-  if (lastState != state) {
-    ESP_LOGV(TAG, "State change: 0x%02X -> 0x%02X", lastState, state);
+  // Tijdens zenden telt alleen DR (zending klaar). AM of ontvangstdata negeren we dan.
+  if (this->_mode == Transmit) {
+    if (state & (1 << NRF905_STATUS_DR)) {
+      addrMatch = false;
+      this->lastStatus_ = 0;
+      if (this->retransmitCounter > 1) {
+        // Zelfde bericht nogmaals: via standby, zodat DR wordt gewist
+        --this->retransmitCounter;
+        this->setMode(Idle);
+        this->setMode(Transmit);
+      } else {
+        this->retransmitCounter = 0;
+        this->setMode(this->nextMode);
+        if (this->onTxReady != NULL) {
+          this->onTxReady();
+        }
+      }
+    }
+    return;
+  }
+
+  if (this->lastStatus_ != state) {
+    ESP_LOGV(TAG, "State change: 0x%02X -> 0x%02X", this->lastStatus_, state);
     if (state == ((1 << NRF905_STATUS_DR) | (1 << NRF905_STATUS_AM))) {
       addrMatch = false;
 
@@ -105,19 +125,6 @@ void nRF905::loop() {
       if (this->onRxComplete != NULL) {
         this->onRxComplete(buffer, NRF905_MAX_FRAMESIZE);
       }
-    } else if (state == (1 << NRF905_STATUS_DR)) {
-      addrMatch = false;
-
-      // ESP_LOGD(TAG, "TX Ready; retransmits: %u", this->retransmitCounter);
-      // if (this->retransmitCounter > 0) {
-      //   --this->retransmitCounter;
-      // } else {
-      this->setMode(this->nextMode);
-
-      if (this->onTxReady != NULL) {
-        this->onTxReady();
-      }
-      // }
     } else if (state == (1 << NRF905_STATUS_AM)) {
       addrMatch = true;
       ESP_LOGD(TAG, "Addr match");
@@ -131,7 +138,7 @@ void nRF905::loop() {
       //   onRxInvalid(this);
     }
 
-    lastState = state;
+    this->lastStatus_ = state;
   }
 
   // _drPrev = _drNew;
@@ -149,6 +156,17 @@ void nRF905::setMode(const Mode mode) {
       break;
   }
 
+  // Enable TX
+  switch (mode) {
+    case Transmit:
+      this->_gpio_pin_txen->digital_write(true);
+      break;
+
+    default:
+      this->_gpio_pin_txen->digital_write(false);
+      break;
+  }
+
   // Set CE
   switch (mode) {
     case Receive:  // fall through
@@ -158,17 +176,6 @@ void nRF905::setMode(const Mode mode) {
 
     default:
       this->_gpio_pin_ce->digital_write(false);
-      break;
-  }
-
-  // Enable TX
-  switch (mode) {
-    case Transmit:
-      this->_gpio_pin_txen->digital_write(true);
-      break;
-
-    default:
-      this->_gpio_pin_txen->digital_write(false);
       break;
   }
 
@@ -259,7 +266,8 @@ void nRF905::writeTxAddress(const uint32_t txAddress, uint8_t *const pStatus) {
   Mode mode;
   AddressBuffer buffer;
 
-  ESP_LOGD(TAG, "Set TX Address: 0x%08X", txAddress);
+  ESP_LOGV(TAG, "Set TX Address: 0x%08X", txAddress);
+  this->txAddress_ = txAddress;
 
   mode = this->_mode;
   this->setMode(Idle);
@@ -534,30 +542,31 @@ bool nRF905::airwayBusy(void) {
 }
 
 void nRF905::startTx(const uint32_t retransmit, const Mode nextMode) {
-  bool update = false;
   if (this->_mode == PowerDown) {
     this->setMode(Idle);
     delay(3);  // Delay is needed to the radio has time to power-up and see the standby/TX pins pulse
   }
 
-  // Update counters
-  // this->retransmitCounter = retransmit;
+  this->retransmitCounter = retransmit > 0 ? retransmit : 1;
   this->nextMode = nextMode;
 
-  // Set or clear retransmit flag
-  // if ((this->_config.auto_retransmit == false) && (retransmit > 0)) {
-  //   this->_config.auto_retransmit = true;
-  //   update = true;
-  // } else if ((this->_config.auto_retransmit == true) && (retransmit == 0)) {
+  // Herhalen doen we zelf in loop(), niet met de auto-retransmit van de chip
   this->_config.auto_retransmit = false;
-  update = true;
-  // }
-  if (update == true) {
-    this->writeConfigRegisters();
-  }
+
+  // Instellingen en zendadres elke keer opnieuw schrijven (herstel na spanningsdip)
+  this->setMode(Idle);
+  this->writeConfigRegisters();
+  this->writeTxAddress(this->txAddress_);
 
   // Start transmit
   this->setMode(Transmit);
+}
+
+void nRF905::abortTx(void) {
+  this->retransmitCounter = 0;
+  this->lastStatus_ = 0;
+  this->setMode(Idle);
+  this->setMode(this->nextMode);
 }
 
 uint8_t nRF905::readStatus(void) {

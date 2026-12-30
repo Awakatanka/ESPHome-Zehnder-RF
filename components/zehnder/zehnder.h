@@ -80,6 +80,9 @@ class ZehnderRF : public Component, public fan::Fan {
 
   void setSpeed(const uint8_t speed, const uint8_t timer = 0);
 
+  // true zodra er een geldige koppeling is en de normale werking draait
+  bool is_paired() const { return this->state_ >= StateIdle; }
+
  protected:
   void queryDevice(void);
 
@@ -130,6 +133,8 @@ class ZehnderRF : public Component, public fan::Fan {
 
   uint32_t msgSendTime_{0};
   uint32_t airwayFreeWaitTime_{0};
+  uint32_t txStartTime_{0};
+  uint8_t lastSpeed_{1};  // laatste snelheid > 0, voor "aan" zonder snelheid
   int8_t retries_{-1};
 
   uint8_t newSpeed{0};

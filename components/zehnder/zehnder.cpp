@@ -70,6 +70,14 @@ void ZehnderRF::control(const fan::FanCall &call) {
     ESP_LOGD(TAG, "Control has speed: %u", this->speed);
   }
 
+  // "Aan" zonder snelheid na "uit": gebruik de laatste snelheid
+  if (this->state && this->speed == 0) {
+    this->speed = this->lastSpeed_;
+  }
+  if (this->speed > 0) {
+    this->lastSpeed_ = this->speed;
+  }
+
   // setSpeed() verstuurt direct als de component idle is en zet de opdracht
   // anders in de wachtrij (newSetting), zodat er geen opdrachten verloren gaan.
   this->setSpeed(this->state ? this->speed : 0x00, 0);
@@ -359,6 +367,9 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
 
             this->state = pResponse->payload.fanSettings.speed > 0;
             this->speed = pResponse->payload.fanSettings.speed;
+            if (this->speed > 0) {
+              this->lastSpeed_ = this->speed;
+            }
             this->publish_state();
 
             this->state_ = StateIdle;
@@ -624,11 +635,21 @@ void ZehnderRF::rfHandler(void) {
         ESP_LOGD(TAG, "Start TX");
         this->rf_->startTx(FAN_TX_FRAMES, nrf905::Receive);  // After transmit, wait for response
 
+        this->txStartTime_ = millis();
         this->rfState_ = RfStateTxBusy;
       }
       break;
 
     case RfStateTxBusy:
+      if ((millis() - this->txStartTime_) > MAX_TRANSMIT_TIME) {
+        ESP_LOGW(TAG, "TX stuck (no Tx Ready), recovering radio");
+        this->rf_->abortTx();
+        this->rfState_ = RfStateIdle;
+
+        if (this->onReceiveTimeout_ != NULL) {
+          this->onReceiveTimeout_();
+        }
+      }
       break;
 
     case RfStateRxWait:
