@@ -20,9 +20,19 @@ Aansturing van een Zehnder ComfoFan Silent via een ESP32 en nRF905 (868 MHz), me
 ## Koppelen (pairing)
 De ESP onthoudt de koppeling in de opgeslagen instellingen. Reageert de Zehnder niet meer:
 1. Haal de Zehnder 10 seconden van de spanning.
-2. Zet de spanning terug en herstart direct daarna de ESP. De Zehnder staat dan 60 seconden open voor een nieuwe koppeling.
+2. Zet de spanning terug. De Zehnder staat dan 10 minuten open voor een nieuwe koppeling (volgens de RFZ-handleiding). De ESP zoekt zelf steeds opnieuw.
 
-## Wijzigingen t.o.v. de vorige versie
+## Wijzigingen december 2026
+Nog niet op hardware getest.
+- Een vastgelopen zender herstelt na 2 seconden (`TX stuck`).
+- Het zendadres wordt vóór elke zending opnieuw geschreven.
+- Elk bericht wordt 4 keer verzonden.
+- Ontvangstsignalen worden tijdens het zenden genegeerd.
+- "Aan" na "uit" gebruikt de laatste snelheid.
+- Nieuwe knoppen "Hoog 10 min" en "Hoog 30 min" en de status "Gekoppeld".
+- `nachtstand-automatisering.yaml`: voorbeeld voor Home Assistant (eerst testen).
+
+## Eerdere wijzigingen
 - `control()` laat opdrachten uit Home Assistant niet meer vallen als de radio bezig is; ze komen in de wachtrij.
 - Status (`state_`) verandert alleen nog als de zending echt gestart is (geen vastlopers meer bij een bezette radio).
 - Koppeling wordt na het opslaan direct naar flash geschreven en er wordt gelogd als opslaan mislukt of er geen koppeling is.
@@ -35,6 +45,7 @@ De ESP onthoudt de koppeling in de opgeslagen instellingen. Reageert de Zehnder 
 |---|---|
 | `Config data valid, start polling` | Koppeling is aanwezig |
 | `Invalid config, start paring` / `No stored pairing config found` | Geen koppeling, opnieuw koppelen |
+| `TX stuck (no Tx Ready)` | Zender liep vast en is hersteld |
 | `Config write failed` | SPI- of voedingsprobleem met de nRF905 |
 | `Query Timeout` / `Airway too busy` | Geen antwoord van de Zehnder of storing op de band |
 
