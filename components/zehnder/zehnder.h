@@ -11,7 +11,7 @@ namespace esphome {
 namespace zehnder {
 
 #define FAN_FRAMESIZE 16        // Each frame consists of 16 bytes
-#define FAN_TX_FRAMES 4         // Retransmit every transmitted frame 4 times
+#define FAN_TX_FRAMES 1         // Elk frame 1 keer zenden, daarna direct luisteren
 #define FAN_TX_RETRIES 10       // Retry transmission 10 times if no reply is received
 #define FAN_TTL 250             // 0xFA, default time-to-live for a frame
 #define FAN_REPLY_TIMEOUT 1000  // Wait 1000ms for a reply before retrying

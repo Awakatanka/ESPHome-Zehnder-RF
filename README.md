@@ -26,7 +26,7 @@ De ESP onthoudt de koppeling in de opgeslagen instellingen. Reageert de Zehnder 
 Nog niet op hardware getest.
 - Een vastgelopen zender herstelt na 2 seconden (`TX stuck`).
 - Het zendadres wordt vóór elke zending opnieuw geschreven.
-- Elk bericht wordt 4 keer verzonden.
+- Ontvangen berichten worden volledig gelogd (`RX frame`), voor foutzoeken.
 - Ontvangstsignalen worden tijdens het zenden genegeerd.
 - "Aan" na "uit" gebruikt de laatste snelheid.
 - Nieuwe knoppen "Hoog 10 min" en "Hoog 30 min" en de status "Gekoppeld".

@@ -227,6 +227,11 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
   RfFrame *const pTxFrame = (RfFrame *) this->_txFrame;  // frame helper
   nrf905::Config rfConfig;
 
+  // Volledig frame loggen voor foutzoeken
+  ESP_LOGD(TAG, "RX frame: to type 0x%02X id 0x%02X, from type 0x%02X id 0x%02X, ttl 0x%02X, cmd 0x%02X, len %u",
+           pData[0], pData[1], pData[2], pData[3], pData[4], pData[5], pData[6]);
+  ESP_LOGD(TAG, "RX data: %02X %02X %02X %02X %02X %02X %02X %02X %02X", pData[7], pData[8], pData[9], pData[10],
+           pData[11], pData[12], pData[13], pData[14], pData[15]);
   ESP_LOGD(TAG, "Current state: 0x%02X", this->state_);
   switch (this->state_) {
     case StateDiscoveryWaitForLinkRequest:
